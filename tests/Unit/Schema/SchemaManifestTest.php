@@ -24,7 +24,7 @@ final class SchemaManifestTest extends TestCase
         self::assertSame('migrations', $migrations[0]['path']);
         self::assertSame('dependent', $migrations[0]['priority']);
         self::assertSame('on_enable', $migrations[0]['mode']);
-        self::assertSame('>=1.79.0', $this->manifest()['requires']['glueful']);
+        self::assertSame('>=1.96.0', $this->manifest()['requires']['glueful']);
         self::assertSame([], $this->manifest()['requires']['extensions']);
     }
 
@@ -66,8 +66,13 @@ final class SchemaManifestTest extends TestCase
             requiresExtensions: $g['requires']['extensions'],
         )];
         $result = (new \Glueful\Extensions\ExtensionResolver())
-            ->resolve($candidates, [$g['provider']], '1.79.0');
+            ->resolve($candidates, [$g['provider']], '1.96.0');
         self::assertSame([], $result->errors, 'payvia must resolve enabled-alone');
+
+        // The floor is real: route switches (declareRouteSwitch/whenEnabled) need 1.96.
+        $older = (new \Glueful\Extensions\ExtensionResolver())
+            ->resolve($candidates, [$g['provider']], '1.95.0');
+        self::assertNotSame([], $older->errors, 'payvia must refuse a framework below 1.96');
     }
 
     public function testProviderNoLongerRegistersTheManifestOwnedPath(): void

@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-03
+
+### Added
+- **Route switches for the HTTP API.** `payvia.routes.payments` (`PAYVIA_PAYMENT_ROUTES_ENABLED`)
+  covers `POST /payvia/payments/confirm`; `payvia.routes.billing`
+  (`PAYVIA_BILLING_ROUTES_ENABLED`) covers `/payvia/plans*` and `/payvia/invoices*`. Both default
+  to `true`. Switched off, the routes are not registered (`404`). The gateway webhook route is
+  always registered. `PayviaServiceProvider::ROUTE_SWITCHES` lists them.
+
+### Changed
+- **Requires glueful/framework 1.96 or later**, for its route switches
+  (`declareRouteSwitch()` / `whenEnabled()`): a switch's value is part of the cached route
+  table's signature, so a change in config or `.env` takes effect under the route cache.
+
 ## [2.9.0] - 2026-09-22
 
 ### Added

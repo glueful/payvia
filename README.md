@@ -25,7 +25,7 @@ Payvia is the official payment gateway bridge for the Glueful PHP Framework. It 
 ## Requirements
 
 - PHP 8.3+
-- Glueful Framework 1.50.1+
+- Glueful Framework 1.96.0+
 - No extra libraries required for Paystack (uses Glueful HTTP client)
 - Provider‑specific SDKs are optional if you add custom gateways
 
@@ -575,6 +575,20 @@ Use these fields to link a local priced plan to provider-side product, price, or
 Payvia does not store feature gates or entitlement catalogs on billing plans. Tenant plans, feature gates, and overrides belong in `glueful/subscriptions`.
 
 ## HTTP API
+
+### Switching the routes off
+
+Two route switches (default `true`) let an application drop Payvia's HTTP routes, for example
+when it records payments through its own endpoints:
+
+| Env | Config key | Routes |
+|---|---|---|
+| `PAYVIA_PAYMENT_ROUTES_ENABLED` | `payvia.routes.payments` | `POST /payvia/payments/confirm` |
+| `PAYVIA_BILLING_ROUTES_ENABLED` | `payvia.routes.billing` | `/payvia/plans*`, `/payvia/invoices*` |
+
+Switched-off routes are not registered, so requests get a `404`. The gateway webhook route
+(`POST /payvia/webhooks/{gateway}`) is always registered. These are framework route switches,
+so a change takes effect even with a cached route table.
 
 ### Authorization
 
