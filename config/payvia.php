@@ -72,6 +72,16 @@ return [
         ],
     ],
 
+    // Route switches (framework route switches: a change in config or .env also rebuilds a
+    // cached route table). Off, the routes are not registered (404). The gateway webhook
+    // route, POST /payvia/webhooks/{gateway}, is always registered.
+    'routes' => [
+        // POST /payvia/payments/confirm
+        'payments' => (bool) env('PAYVIA_PAYMENT_ROUTES_ENABLED', true),
+        // /payvia/plans* and /payvia/invoices* (billing-plan and invoice management)
+        'billing' => (bool) env('PAYVIA_BILLING_ROUTES_ENABLED', true),
+    ],
+
     'features' => [
         'store_raw_payload' => (bool) env('PAYVIA_STORE_RAW_PAYLOAD', true),
     ],

@@ -603,9 +603,23 @@ final class PayviaServiceProvider extends ServiceProvider
         );
     }
 
+    /**
+     * The route switches routes.php registers behind: `config key => default`, matching
+     * config/payvia.php. The webhook route is never switched.
+     *
+     * @var array<string, bool>
+     */
+    public const ROUTE_SWITCHES = [
+        'payvia.routes.payments' => true,
+        'payvia.routes.billing' => true,
+    ];
+
     public function register(ApplicationContext $context): void
     {
         $this->mergeConfig('payvia', require __DIR__ . '/../config/payvia.php');
+        foreach (self::ROUTE_SWITCHES as $key => $default) {
+            $this->declareRouteSwitch($key, $default);
+        }
     }
 
     public function boot(ApplicationContext $context): void

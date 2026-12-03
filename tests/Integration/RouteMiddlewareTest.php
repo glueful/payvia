@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Glueful\Extensions\Payvia\Tests\Integration;
 
 use Glueful\Bootstrap\ApplicationContext;
+use Glueful\Extensions\Payvia\PayviaServiceProvider;
 use Glueful\Routing\Router;
+use Glueful\Routing\RouteSwitches;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
@@ -43,29 +45,41 @@ final class RouteMiddlewareTest extends TestCase
      */
     private function loadRoutes(array $configOverrides = []): void
     {
-        // Container that advertises no services: keeps the Router cache disabled
-        // (no ApplicationContext::class binding) so we inspect freshly registered
-        // routes rather than a compiled cache.
-        $container = new class implements ContainerInterface {
-            public function get(string $id): mixed
-            {
-                throw new \RuntimeException("Unknown service: {$id}");
-            }
-
-            public function has(string $id): bool
-            {
-                return false;
-            }
-        };
-
-        $router = new Router($container);
-
         // No config loader => config() returns the documented per-profile defaults,
         // unless a test merges its own config defaults below.
         $context = new ApplicationContext(basePath: sys_get_temp_dir(), environment: 'testing');
         if ($configOverrides !== []) {
             $context->mergeConfigDefaults('payvia', $configOverrides);
         }
+
+        // Container that advertises only the route switches (framework + Payvia's own, as
+        // an application boot declares them): no ApplicationContext::class binding keeps the
+        // Router cache disabled, so we inspect freshly registered routes, not a compiled cache.
+        $switches = RouteSwitches::forContext($context);
+        foreach (PayviaServiceProvider::ROUTE_SWITCHES as $key => $default) {
+            $switches->declare($key, $default);
+        }
+        $container = new class ($switches) implements ContainerInterface {
+            public function __construct(private RouteSwitches $switches)
+            {
+            }
+
+            public function get(string $id): mixed
+            {
+                if ($id === RouteSwitches::class) {
+                    return $this->switches;
+                }
+
+                throw new \RuntimeException("Unknown service: {$id}");
+            }
+
+            public function has(string $id): bool
+            {
+                return $id === RouteSwitches::class;
+            }
+        };
+
+        $router = new Router($container);
 
         require __DIR__ . '/../../routes.php';
 
@@ -195,5 +209,76 @@ final class RouteMiddlewareTest extends TestCase
 
         // Webhook: still untouched by any configured profile.
         self::assertSame([], $this->middlewareFor('POST', '/payvia/webhooks/{gateway}'));
+    }
+
+    /** @return list<string> "METHOD /path", sorted */
+    private function routeList(): array
+    {
+        $routes = array_map(
+            static fn (array $route): string => $route['method'] . ' ' . $route['path'],
+            $this->router->getAllRoutes()
+        );
+        sort($routes);
+
+        return $routes;
+    }
+
+    public function testTheRouteSwitchesDefaultOn(): void
+    {
+        self::assertSame(
+            [
+                'GET /payvia/invoices',
+                'GET /payvia/plans',
+                'POST /payvia/invoices',
+                'POST /payvia/invoices/cancel',
+                'POST /payvia/invoices/mark-paid',
+                'POST /payvia/payments/confirm',
+                'POST /payvia/plans',
+                'POST /payvia/plans/disable',
+                'POST /payvia/plans/update',
+                'POST /payvia/webhooks/{gateway}',
+            ],
+            $this->routeList()
+        );
+    }
+
+    public function testBillingSwitchedOffDropsPlansAndInvoicesOnly(): void
+    {
+        $this->loadRoutes(['routes' => ['billing' => false]]);
+
+        self::assertSame(
+            ['POST /payvia/payments/confirm', 'POST /payvia/webhooks/{gateway}'],
+            $this->routeList()
+        );
+    }
+
+    public function testBothSwitchedOffLeavesOnlyTheWebhook(): void
+    {
+        $this->loadRoutes(['routes' => ['payments' => false, 'billing' => false]]);
+
+        self::assertSame(['POST /payvia/webhooks/{gateway}'], $this->routeList());
+    }
+
+    public function testTheSwitchesArePartOfTheRouteSignature(): void
+    {
+        $this->loadRoutes(['routes' => ['payments' => false]]);
+
+        $inputs = $this->context->routeSignatureInputs();
+
+        self::assertSame('0', $inputs[RouteSwitches::SIGNATURE_PREFIX . 'payvia.routes.payments'] ?? null);
+        self::assertSame('1', $inputs[RouteSwitches::SIGNATURE_PREFIX . 'payvia.routes.billing'] ?? null);
+    }
+
+    public function testTheProviderDeclaresTheSwitchesWithTheConfigDefaults(): void
+    {
+        $defaults = require __DIR__ . '/../../config/payvia.php';
+
+        self::assertSame(
+            [
+                'payvia.routes.payments' => $defaults['routes']['payments'],
+                'payvia.routes.billing' => $defaults['routes']['billing'],
+            ],
+            PayviaServiceProvider::ROUTE_SWITCHES
+        );
     }
 }

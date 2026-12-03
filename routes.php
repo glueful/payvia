@@ -36,33 +36,38 @@ $router->group(['prefix' => '/payvia'], function (Router $router) use ($readMidd
     $router->post('/webhooks/{gateway}', [WebhookController::class, 'handle'])
         ->where('gateway', '[a-z0-9_]+');
 
-    // Payments
-    $router->post('/payments/confirm', [PaymentController::class, 'confirm'])
-        ->middleware([...$readMiddleware, 'rate_limit:60,60']);
+    // Payments: POST /payments/confirm, behind the `payvia.routes.payments` route switch.
+    $router->whenEnabled('payvia.routes.payments', function (Router $router) use ($readMiddleware): void {
+        $router->post('/payments/confirm', [PaymentController::class, 'confirm'])
+            ->middleware([...$readMiddleware, 'rate_limit:60,60']);
+    });
 
-    // Billing plans
-    $router->post('/plans', [BillingPlanController::class, 'create'])
-        ->middleware([...$writeMiddleware, 'rate_limit:30,60']);
+    // Billing plans and invoices, behind the `payvia.routes.billing` route switch.
+    $router->whenEnabled('payvia.routes.billing', function (Router $router) use ($readMiddleware, $writeMiddleware): void {
+        // Billing plans
+        $router->post('/plans', [BillingPlanController::class, 'create'])
+            ->middleware([...$writeMiddleware, 'rate_limit:30,60']);
 
-    $router->post('/plans/update', [BillingPlanController::class, 'update'])
-        ->middleware([...$writeMiddleware, 'rate_limit:30,60']);
+        $router->post('/plans/update', [BillingPlanController::class, 'update'])
+            ->middleware([...$writeMiddleware, 'rate_limit:30,60']);
 
-    $router->post('/plans/disable', [BillingPlanController::class, 'disable'])
-        ->middleware([...$writeMiddleware, 'rate_limit:30,60']);
+        $router->post('/plans/disable', [BillingPlanController::class, 'disable'])
+            ->middleware([...$writeMiddleware, 'rate_limit:30,60']);
 
-    $router->get('/plans', [BillingPlanController::class, 'index'])
-        ->middleware([...$readMiddleware, 'rate_limit:60,60']);
+        $router->get('/plans', [BillingPlanController::class, 'index'])
+            ->middleware([...$readMiddleware, 'rate_limit:60,60']);
 
-    // Invoices
-    $router->post('/invoices', [InvoiceController::class, 'create'])
-        ->middleware([...$writeMiddleware, 'rate_limit:60,60']);
+        // Invoices
+        $router->post('/invoices', [InvoiceController::class, 'create'])
+            ->middleware([...$writeMiddleware, 'rate_limit:60,60']);
 
-    $router->post('/invoices/mark-paid', [InvoiceController::class, 'markPaid'])
-        ->middleware([...$writeMiddleware, 'rate_limit:60,60']);
+        $router->post('/invoices/mark-paid', [InvoiceController::class, 'markPaid'])
+            ->middleware([...$writeMiddleware, 'rate_limit:60,60']);
 
-    $router->post('/invoices/cancel', [InvoiceController::class, 'cancel'])
-        ->middleware([...$writeMiddleware, 'rate_limit:60,60']);
+        $router->post('/invoices/cancel', [InvoiceController::class, 'cancel'])
+            ->middleware([...$writeMiddleware, 'rate_limit:60,60']);
 
-    $router->get('/invoices', [InvoiceController::class, 'index'])
-        ->middleware([...$readMiddleware, 'rate_limit:60,60']);
+        $router->get('/invoices', [InvoiceController::class, 'index'])
+            ->middleware([...$readMiddleware, 'rate_limit:60,60']);
+    });
 });
