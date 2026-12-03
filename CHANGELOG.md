@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-03
+
 ### Added
 - **Route switches for the HTTP API.** `payvia.routes.payments` (`PAYVIA_PAYMENT_ROUTES_ENABLED`)
   covers `POST /payvia/payments/confirm`; `payvia.routes.billing`
