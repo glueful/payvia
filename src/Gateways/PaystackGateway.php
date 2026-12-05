@@ -257,7 +257,20 @@ final class PaystackGateway implements
             'timeout' => $timeout,
         ]);
 
-        $decoded = $response->toArray();
+        // Read the body even on a 4xx: Paystack's `message` says why it refused (a bad email, a
+        // duplicate reference). The response's own toArray() throws on 4xx with only the status
+        // line, which is how that reason used to vanish from the logs.
+        [$statusCode, $decoded] = $this->decodeJsonResponse($response, 'Paystack transaction initialize');
+        if ($statusCode >= 400 || ($decoded['status'] ?? false) !== true) {
+            $message = isset($decoded['message']) && is_scalar($decoded['message'])
+                ? (string) $decoded['message']
+                : 'no message';
+
+            throw new \RuntimeException(
+                "Paystack transaction initialize failed (HTTP {$statusCode}): " . mb_substr($message, 0, 500),
+                $statusCode
+            );
+        }
         $data = (array) ($decoded['data'] ?? []);
 
         return [
@@ -396,11 +409,13 @@ final class PaystackGateway implements
                 ? strtolower((string) $decoded['message'])
                 : '';
 
-            // Paystack answers an unknown reference with 404 + "Transaction reference not found".
-            // Any OTHER falsy envelope (auth failure, rate limit, an unfamiliar message) is an
-            // unknown outcome -- treating it as "absent" would license re-creating a reference
-            // that may well exist.
-            $absent = $statusCode === 404 && str_contains($message, 'not found');
+            // Paystack answers an unknown reference with "Transaction reference not found", as a
+            // 404 or (observed in production) a 400. Any OTHER falsy envelope (auth failure, rate
+            // limit, an unfamiliar message, any other 400) is an unknown outcome -- treating it as
+            // "absent" would license re-creating a reference that may well exist. Hence the 400
+            // case matches the exact phrase, not just "not found".
+            $absent = ($statusCode === 404 && str_contains($message, 'not found'))
+                || ($statusCode === 400 && str_contains($message, 'transaction reference not found'));
 
             return [!$absent, self::STATE_UNKNOWN, []];
         }
