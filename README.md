@@ -107,7 +107,11 @@ PAYVIA_INTENTS_STALE_AFTER_DAYS=30
 # Paystack
 PAYVIA_PAYSTACK_ENABLED=true
 PAYVIA_PAYSTACK_SECRET_KEY=sk_test_xxx
-PAYVIA_PAYSTACK_WEBHOOK_SECRET=sk_test_xxx
+# Webhook signing secret (whsec_…) from Developers > API configuration: verifies the
+# Paystack-Signature header (timestamped, 300-second window). Events that carry only the legacy
+# X-Paystack-Signature are checked with PAYVIA_PAYSTACK_SECRET_KEY. A restricted rk_ key is
+# never used for webhooks: Paystack doesn't sign with one.
+PAYVIA_PAYSTACK_WEBHOOK_SECRET=whsec_xxx
 PAYVIA_PAYSTACK_BASE_URL=https://api.paystack.co
 PAYVIA_PAYSTACK_TIMEOUT=15
 
