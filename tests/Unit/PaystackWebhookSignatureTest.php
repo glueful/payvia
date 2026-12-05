@@ -13,6 +13,7 @@ use Glueful\Extensions\Payvia\Gateways\PaystackGateway;
 use Glueful\Http\Client;
 use Glueful\Http\Response\Response as HttpResponse;
 use PHPUnit\Framework\TestCase;
+use Symfony\Contracts\HttpClient\ResponseInterface as SymfonyResponse;
 
 final class PaystackWebhookSignatureTest extends TestCase
 {
@@ -124,14 +125,18 @@ final class PaystackWebhookSignatureTest extends TestCase
         $http = $this->createMock(Client::class);
         $response = $this->createMock(HttpResponse::class);
 
-        $response->method('getStatusCode')->willReturn(200);
-        $response->method('toArray')->willReturn([
+        $body = [
             'status' => true,
             'data' => [
                 'reference' => 'REF_INIT',
                 'authorization_url' => 'https://checkout.paystack.com/REF_INIT',
             ],
-        ]);
+        ];
+        // initialize() reads the body through the Symfony response (so a 4xx body is not lost).
+        $symfony = $this->createMock(SymfonyResponse::class);
+        $symfony->method('toArray')->willReturn($body);
+        $response->method('getStatusCode')->willReturn(200);
+        $response->method('getSymfonyResponse')->willReturn($symfony);
 
         $http->expects(self::once())
             ->method('post')

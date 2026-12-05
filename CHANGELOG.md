@@ -15,6 +15,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.1] - 2026-12-05
+
+### Fixed
+- **A retry no longer sticks on a Paystack attempt that never existed.** Before replacing an
+  interrupted attempt, `PaystackGateway` asks `/transaction/verify` whether its reference exists.
+  Only a 404 "Transaction reference not found" counted as absent. Paystack now also answers with
+  a 400, which was read as an unknown state, so the collector refused to retry and every later
+  attempt on that payable failed. A 400 now counts as absent too, but only with the exact
+  "transaction reference not found" message. Any other 400 is still treated as indeterminate.
+- **A failed Paystack initialize keeps Paystack's reason.** `initialize()` decoded the response
+  with a call that throws on any 4xx and reports only the status line, so a refusal such as
+  "Invalid Email Address Passed" never reached the logs. A 4xx, or a `status: false` envelope,
+  now throws `Paystack transaction initialize failed (HTTP <code>): <Paystack's message>`.
+
 ## [2.10.0] - 2026-12-03
 
 ### Added

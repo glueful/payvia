@@ -265,6 +265,11 @@ final class PaystackCheckoutSessionTest extends TestCase
                 ['status' => false, 'message' => 'Transaction reference not found'],
                 'unknown',
             ],
+            'unknown reference answered as a 400 is unknown' => [
+                400,
+                ['status' => false, 'message' => 'Transaction reference not found.'],
+                'unknown',
+            ],
             'api failure is unknown' => [200, ['status' => false, 'message' => 'nope'], 'unknown'],
             'unrecognized status is unknown' => [200, ['status' => true, 'data' => ['status' => 'x']], 'unknown'],
             'missing data is unknown' => [200, ['status' => true], 'unknown'],
@@ -336,6 +341,13 @@ final class PaystackCheckoutSessionTest extends TestCase
                 ['status' => false, 'message' => 'Transaction reference not found'],
                 'absent',
             ],
+            // Paystack now also answers an unknown reference with a 400 (seen in production): a
+            // retry treated it as indeterminate and refused forever, stranding the attempt.
+            'reference not found as a 400 is absent' => [
+                400,
+                ['status' => false, 'message' => 'Transaction reference not found.'],
+                'absent',
+            ],
             // Already paid: never re-create, adopt the reference so settlement can attribute it.
             'success is adopted' => [200, ['status' => true, 'data' => ['status' => 'success']], 'adopt'],
             // Exists but unpaid. Its authorization_url is NOT recoverable (verify does not carry
@@ -373,6 +385,9 @@ final class PaystackCheckoutSessionTest extends TestCase
             'auth failure' => [401, ['status' => false, 'message' => 'Invalid key']],
             'rate limited' => [429, ['status' => false, 'message' => 'Too many requests']],
             'a 404 with an unfamiliar message' => [404, ['status' => false, 'message' => 'Something else']],
+            // Only the exact "transaction reference not found" phrase makes a 400 mean absent.
+            'a 400 with another message' => [400, ['status' => false, 'message' => 'Invalid key']],
+            'a 400 naming some other missing thing' => [400, ['status' => false, 'message' => 'Customer not found']],
             'server error' => [500, []],
             'unrecognized transaction state' => [200, ['status' => true, 'data' => ['status' => 'quantum']]],
             'missing transaction data' => [200, ['status' => true]],
@@ -418,5 +433,29 @@ final class PaystackCheckoutSessionTest extends TestCase
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessage('over the 100-character limit');
         $this->gateway($http)->initialize($this->payable(), ['attempt_uuid' => str_repeat('a', 90)]);
+    }
+
+    public function testAFailedInitializeKeepsPaystacksReason(): void
+    {
+        $http = $this->createMock(Client::class);
+        $http->method('post')->willReturn(
+            $this->responseOf(400, ['status' => false, 'message' => 'Invalid Email Address Passed'])
+        );
+
+        // The response's toArray() throws on a 4xx with only the status line, so the reason
+        // Paystack gave never reached the logs. It must be in the exception now.
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Paystack transaction initialize failed (HTTP 400): Invalid Email Address Passed');
+        $this->gateway($http)->initialize($this->payable(), ['attempt_uuid' => 'atmpt1']);
+    }
+
+    public function testAnInitializeEnvelopeWithStatusFalseIsAFailureWithItsReason(): void
+    {
+        $http = $this->createMock(Client::class);
+        $http->method('post')->willReturn($this->responseOf(200, ['status' => false, 'message' => 'Currency not supported']));
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Currency not supported');
+        $this->gateway($http)->initialize($this->payable(), ['attempt_uuid' => 'atmpt1']);
     }
 }
