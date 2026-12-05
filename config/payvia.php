@@ -35,6 +35,9 @@ return [
             'enabled' => (bool) env('PAYVIA_PAYSTACK_ENABLED', true),
             'driver' => 'paystack',
             'secret_key' => env('PAYVIA_PAYSTACK_SECRET_KEY', env('PAYSTACK_SECRET_KEY', null)),
+            // A whsec_ signing secret verifies the timestamped Paystack-Signature header. Any
+            // other value (or the secret key below, when this is unset) verifies the legacy
+            // X-Paystack-Signature. Restricted rk_ keys are never used: Paystack doesn't sign with one.
             'webhook_secret' => env('PAYVIA_PAYSTACK_WEBHOOK_SECRET', env('PAYVIA_PAYSTACK_SECRET_KEY', env('PAYSTACK_SECRET_KEY', null))),
             // The maintainer's own declaration of what is configured, right now, on the
             // Paystack dashboard as this app's webhook URL. Paystack exposes no read API for

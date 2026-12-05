@@ -17,7 +17,7 @@ namespace Glueful\Extensions\Payvia\Support\CheckoutSandboxProof;
  * Three independent checks, ALL of which must pass:
  *  1. The configured public Paystack webhook URL's path is exactly `/payvia/webhooks/paystack`
  *     (see `routes.php` — that's the one unauthenticated, signature-verified webhook endpoint).
- *  2. A Paystack webhook signature secret is present (whatever verifies `x-paystack-signature`).
+ *  2. A Paystack webhook signature secret is present (a `whsec_` signing secret or the secret key).
  *  3. The provider_events ingestion path the webhook writes into is reachable right now.
  *
  * A missing/malformed webhook URL is treated exactly like an absent one — this command runs a

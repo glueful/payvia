@@ -15,6 +15,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-05
+
+### Added
+- **Paystack's signed webhook header (`Paystack-Signature`).** Set
+  `PAYVIA_PAYSTACK_WEBHOOK_SECRET` to the webhook signing secret (`whsec_…`, Developers > API
+  configuration) to verify Paystack's current signature. It is
+  `t=<unix>,v1=<key id>:<hex>`: an HMAC-SHA512 of `t . "." . raw body`, rejected when `t` is more
+  than 300 seconds from server time. Every `v1` is checked, so events signed during a secret
+  rotation verify. When an event carries this header and a signing secret is configured, it
+  alone decides, with no fallback to the legacy header, so a replayed old event cannot pass.
+  Without a signing secret, Payvia keeps checking `X-Paystack-Signature`, as Paystack advises.
+
+### Fixed
+- **A restricted API key is no longer used as the webhook key.** With no webhook secret set,
+  `webhook_secret` falls back to the API key. When that was a restricted `rk_…` key, which
+  Paystack never signs with, every webhook failed verification. The legacy header is now checked
+  only with a `webhook_secret` that isn't a `whsec_` or `rk_` value, or else with a non-restricted
+  `secret_key`.
+
 ## [2.10.1] - 2026-12-05
 
 ### Fixed

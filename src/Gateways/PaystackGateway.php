@@ -112,6 +112,15 @@ final class PaystackGateway implements
      */
     private const MAX_REFERENCE_LENGTH = 100;
 
+    /** Webhook signing secrets (`Paystack-Signature`) start with this; see verifyWebhookSignature(). */
+    private const SIGNING_SECRET_PREFIX = 'whsec_';
+
+    /** Restricted API keys: Paystack never signs webhooks with one. */
+    private const RESTRICTED_KEY_PREFIX = 'rk_';
+
+    /** Paystack's replay window for `Paystack-Signature`'s `t`. */
+    private const SIGNATURE_TOLERANCE_SECONDS = 300;
+
     private ApplicationContext $context;
     public function __construct(
         private HttpClient $httpClient,
@@ -458,20 +467,105 @@ final class PaystackGateway implements
         return $trusted;
     }
 
+    /**
+     * Paystack signs webhooks two ways:
+     *
+     *  - `Paystack-Signature: t=<unix>,v1=<key id>:<hex>[,v1=…]`, keyed with the webhook signing
+     *    secret (`whsec_…`, configured as `webhook_secret`): HMAC-SHA512 of `t . "." . rawBody`,
+     *    rejected outside a 300-second window. During a secret rotation an event carries one `v1`
+     *    per secret; any match is genuine.
+     *  - the legacy `X-Paystack-Signature`: HMAC-SHA512 of the raw body keyed with the account's
+     *    secret key, with no timestamp. Paystack sends it only while the account has a secret key.
+     *
+     * When the event carries `Paystack-Signature` and a signing secret is configured, that header
+     * alone decides: falling back to the legacy one would reopen the replay hole the timestamp
+     * closes. Otherwise the legacy header is checked, as Paystack advises until events carry the
+     * new one.
+     */
     public function verifyWebhookSignature(string $rawBody, array $headers): bool
     {
-        $signature = $this->header($headers, 'x-paystack-signature');
-        if ($signature === '') {
-            return false;
-        }
-
         $config = $this->gatewayConfig();
-        $secret = (string) ($config['webhook_secret'] ?? $config['secret_key'] ?? '');
-        if ($secret === '') {
+        $webhookSecret = (string) ($config['webhook_secret'] ?? '');
+        $signingSecret = str_starts_with($webhookSecret, self::SIGNING_SECRET_PREFIX) ? $webhookSecret : '';
+
+        $signed = $this->header($headers, 'paystack-signature');
+        if ($signed !== '' && $signingSecret !== '') {
+            return $this->verifySignedHeader($rawBody, $signed, $signingSecret);
+        }
+
+        $legacy = $this->header($headers, 'x-paystack-signature');
+        $legacyKey = $this->legacySigningKey($webhookSecret, (string) ($config['secret_key'] ?? ''));
+        if ($legacy === '' || $legacyKey === '' || preg_match('/^[0-9a-f]{128}$/', $legacy) !== 1) {
             return false;
         }
 
-        return hash_equals(hash_hmac('sha512', $rawBody, $secret), $signature);
+        return hash_equals(hash_hmac('sha512', $rawBody, $legacyKey), $legacy);
+    }
+
+    private function verifySignedHeader(string $rawBody, string $header, string $secret): bool
+    {
+        $timestamp = null;
+        $signatures = [];
+        foreach (explode(',', $header) as $part) {
+            $eq = strpos($part, '=');
+            if ($eq === false) {
+                continue;
+            }
+            $key = trim(substr($part, 0, $eq));
+            $value = trim(substr($part, $eq + 1));
+
+            if ($key === 't') {
+                // A second `t` makes the header ambiguous: refuse rather than pick one.
+                if ($timestamp !== null || preg_match('/^[0-9]+$/', $value) !== 1) {
+                    return false;
+                }
+                $timestamp = (int) $value;
+            } elseif ($key === 'v1') {
+                // `<key id>:<signature>`, split on the FIRST colon.
+                $colon = strpos($value, ':');
+                if ($colon !== false) {
+                    $signatures[] = substr($value, $colon + 1);
+                }
+            }
+            // Any other field is ignored, per Paystack.
+        }
+
+        if ($timestamp === null || $signatures === []) {
+            return false;
+        }
+        if (abs(time() - $timestamp) > self::SIGNATURE_TOLERANCE_SECONDS) {
+            return false;
+        }
+
+        $expected = hash_hmac('sha512', $timestamp . '.' . $rawBody, $secret);
+        foreach ($signatures as $signature) {
+            if (preg_match('/^[0-9a-f]{128}$/', $signature) === 1 && hash_equals($expected, $signature)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The key for the legacy `X-Paystack-Signature`: the configured `webhook_secret` when it is an
+     * older-style value, otherwise the API secret key. Never a `whsec_` signing secret (it signs
+     * only the new header) and never a restricted `rk_` key (Paystack never signs with one, so it
+     * could only ever fail).
+     */
+    private function legacySigningKey(string $webhookSecret, string $secretKey): string
+    {
+        foreach ([$webhookSecret, $secretKey] as $candidate) {
+            if (
+                $candidate !== ''
+                && !str_starts_with($candidate, self::SIGNING_SECRET_PREFIX)
+                && !str_starts_with($candidate, self::RESTRICTED_KEY_PREFIX)
+            ) {
+                return $candidate;
+            }
+        }
+
+        return '';
     }
 
     public function parseWebhookEvent(string $rawBody, array $headers): PaymentProviderEventInterface
